@@ -5449,12 +5449,11 @@
   }
 
   function translateNode(node) {
-    var p = node.parentElement;
-    if (!p || inSkip(p)) return;
     var raw = node.nodeValue;
     if (!raw) return;
     var t = raw.trim();
     if (!t || t.length > 220) return;
+    if (!/[A-Za-z]/.test(t)) return;
     var zh = D[t];
     if (zh === undefined) zh = D[t.replace(/\.\.\./g, "…")];
     if (zh === undefined) zh = D[t.replace(/…/g, "...")];
@@ -5479,6 +5478,8 @@
       }
     }
     if (zh === undefined) return;
+    var p = node.parentElement;
+    if (!p || inSkip(p)) return;
     // 保留原有前后空白
     var lead = raw.match(/^\s*/)[0];
     var tail = raw.match(/\s*$/)[0];
@@ -5530,7 +5531,7 @@
     walk(document.body);
     mo.observe(document.body, { childList: true, subtree: true, characterData: true });
     // 兜底：周期性扫描，捕获 observer 漏掉的渲染
-    setInterval(function () { walk(document.body); }, 1500);
+    setInterval(function () { if (!document.hidden) walk(document.body); }, 4000);
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
   else start();

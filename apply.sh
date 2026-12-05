@@ -43,6 +43,8 @@ if(!s.includes("zh-main.js")){
 ' "$WORK/app/out/main/index.js"
 
 npx -y @electron/asar pack "$WORK/app" "$WORK/app-new.asar"
-cp "$WORK/app-new.asar" "$R/app.asar"
+# 原子替换：直接 cp 覆盖会改写正在运行的进程映射的同一个 inode，导致页面损坏
+cp "$WORK/app-new.asar" "$R/app.asar.new"
+mv -f "$R/app.asar.new" "$R/app.asar"
 echo "汉化补丁已应用：$R/app.asar"
 echo "还原原版：cp $R/app.asar.bak $R/app.asar"
