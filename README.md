@@ -28,7 +28,7 @@ Nimbalyst 是 Electron 应用，界面文本在 `app.asar` 内。本补丁通过
 
 1. 下载本仓库（或 `git clone`）。
 2. 确保已安装 Node.js（脚本依赖 `npx`，首次运行会联网拉取 `@electron/asar`）。
-3. 关闭 Nimbalyst，然后运行：
+3. 运行安装脚本（v0.1.1 起支持运行中打补丁；保险起见也可先关闭 Nimbalyst）：
 
    ```bash
    ./apply.sh
@@ -57,6 +57,7 @@ cp <resources目录>/app.asar.bak <resources目录>/app.asar
 ## 常见问题
 
 - **部分文本仍是英文**：补丁按词条精确匹配，未收录的短语不会翻译。可自行往 `zh-cn.js` 的词典里追加。
+- **界面卡顿 / 风扇狂转 / CPU 占用高**：v0.1.0 及更早版本的 `zh-cn.js` 在页面大量文本变动时（如 AI 流式输出）会重复遍历 DOM，导致 CPU 占用过高。升级到 v0.1.1 已修复。
 - **国内网络 Codex 无法联网**：这是网络问题（直连 OpenAI 被墙），与本补丁无关，需自行配置代理。
 - **更新后脚本报错**：说明新版本改变了注入点结构，请检查 `out/renderer/index.html` 与 `out/main/index.js`。
 
