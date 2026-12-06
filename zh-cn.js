@@ -173,7 +173,7 @@
     "AGENT": "智能体", "Agent": "智能体", "Codex": "Codex", "OpenAI Codex": "OpenAI Codex",
     "Search...": "搜索…", "Search…": "搜索…", "Ask a question. @ for files, @@ for sessions, / for commands": "输入问题。@ 引用文件，@@ 引用会话，/ 使用命令",
     "Try a command:": "试试命令：", "New Session": "新建会话",
-    "master": "master", "Modified": "已修改", "Unmodified": "未修改",
+    "Modified": "已修改", "Unmodified": "未修改",
     "Open": "打开", "Save As": "另存为", "Save as": "另存为", "Print": "打印", "Quit": "退出",
     "About": "关于", "Documentation": "文档", "Check for Updates": "检查更新", "Toggle Developer Tools": "切换开发者工具",
     "Reload": "重新加载", "Force Reload": "强制重新加载", "Actual Size": "实际大小", "Zoom In": "放大", "Zoom Out": "缩小",
@@ -5454,6 +5454,9 @@
     var t = raw.trim();
     if (!t || t.length > 220) return;
     if (!/[A-Za-z]/.test(t)) return;
+    var p = node.parentElement;
+    // [perf] 先判断是否在代码/编辑器区域，避免在 Monaco 里做无谓的字典查找
+    if (!p || inSkip(p)) return;
     var zh = D[t];
     if (zh === undefined) zh = D[t.replace(/\.\.\./g, "…")];
     if (zh === undefined) zh = D[t.replace(/…/g, "...")];
@@ -5478,12 +5481,15 @@
       }
     }
     if (zh === undefined) return;
-    var p = node.parentElement;
-    if (!p || inSkip(p)) return;
     // 保留原有前后空白
     var lead = raw.match(/^\s*/)[0];
     var tail = raw.match(/\s*$/)[0];
-    node.nodeValue = lead + zh + tail;
+    var out = lead + zh + tail;
+    // [perf] 关键修复：译文与原文完全相同时不写回。
+    // 写回会产生 characterData mutation -> observer 再次调度 -> 再写回，
+    // 形成每帧数千次的自激循环（历史 bug："master": "master" 这类自身映射）。
+    if (out === raw) return;
+    node.nodeValue = out;
   }
 
   function walk(root) {
@@ -5499,22 +5505,48 @@
       var els = root.querySelectorAll("[placeholder],[title],[aria-label]");
       for (var i = 0; i < els.length; i++) {
         var e = els[i];
-        ["placeholder", "title", "aria-label"].forEach(function (a) {
-          var v = e.getAttribute(a);
-          if (v && D[v.trim()] !== undefined) e.setAttribute(a, D[v.trim()]);
-        });
+        var attrs = ["placeholder", "title", "aria-label"];
+        for (var a = 0; a < attrs.length; a++) {
+          var v = e.getAttribute(attrs[a]);
+          if (v) {
+            var tv = v.trim();
+            var z = D[tv];
+            if (z !== undefined && z !== v) e.setAttribute(attrs[a], z);
+          }
+        }
       }
     }
   }
 
   var pending = false;
   var queue = [];
+  var queued = new Set();
+
+  // [perf] 若某个祖先已经在队列里，子节点就无需单独再走一遍
+  function ancestorQueued(node) {
+    var p = node.parentNode;
+    for (var i = 0; p && i < 60; i++) {
+      if (queued.has(p)) return true;
+      p = p.parentNode;
+    }
+    return false;
+  }
+
   function flush() {
     pending = false;
-    var q = queue; queue = [];
+    var q = queue;
+    queue = [];
+    queued.clear();
     for (var i = 0; i < q.length; i++) walk(q[i]);
   }
+
   function schedule(node) {
+    if (!node) return;
+    // [perf] 去重：同一节点每帧只处理一次；祖先已在队列里则整棵子树跳过
+    if (queued.has(node)) return;
+    var nt = node.nodeType;
+    if ((nt === 1 || nt === 3) && ancestorQueued(node)) return;
+    queued.add(node);
     queue.push(node);
     if (!pending) { pending = true; requestAnimationFrame(flush); }
   }
@@ -5522,16 +5554,37 @@
   var mo = new MutationObserver(function (muts) {
     for (var i = 0; i < muts.length; i++) {
       var m = muts[i];
-      if (m.type === "characterData") { schedule(m.target); continue; }
+      if (m.type === "characterData") {
+        // [perf] 自身写回造成的回声 mutation 直接忽略
+        if (m.oldValue === m.target.nodeValue) continue;
+        schedule(m.target);
+        continue;
+      }
       for (var j = 0; j < m.addedNodes.length; j++) schedule(m.addedNodes[j]);
     }
   });
 
   function start() {
     walk(document.body);
-    mo.observe(document.body, { childList: true, subtree: true, characterData: true });
-    // 兜底：周期性扫描，捕获 observer 漏掉的渲染
-    setInterval(function () { if (!document.hidden) walk(document.body); }, 4000);
+    mo.observe(document.body, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+      characterDataOldValue: true
+    });
+    // 窗口从后台恢复时立刻补一次，避免隐藏期间累积的队列延迟
+    document.addEventListener("visibilitychange", function () {
+      if (!document.hidden && queue.length) flush();
+    });
+    // 兜底扫描：从 4 秒放宽到 15 秒，并尽量在空闲时执行
+    setInterval(function () {
+      if (document.hidden) return;
+      if (window.requestIdleCallback) {
+        requestIdleCallback(function () { walk(document.body); }, { timeout: 3000 });
+      } else {
+        walk(document.body);
+      }
+    }, 15000);
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
   else start();
